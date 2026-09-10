@@ -32,6 +32,10 @@ RUTA_MATRIZ = Path(
     "data/processed/matriz_confusion_simulada.png"
 )
 
+RUTA_IMPORTANCIA = Path(
+    "data/processed/importancia_variables_simulada.csv"
+)
+
 
 COLUMNAS_PREDICTORAS = [
     "edad",
@@ -58,7 +62,9 @@ COLUMNAS_OBLIGATORIAS = (
 
 
 def leer_archivo(archivo):
-    """Lee una base en formato CSV o Excel."""
+    """
+    Lee una base de datos en formato CSV o Excel.
+    """
 
     if archivo.name.lower().endswith(".csv"):
         return pd.read_csv(archivo)
@@ -67,7 +73,9 @@ def leer_archivo(archivo):
 
 
 def validar_columnas(datos):
-    """Devuelve las columnas obligatorias ausentes."""
+    """
+    Devuelve las columnas obligatorias ausentes.
+    """
 
     return [
         columna
@@ -77,7 +85,9 @@ def validar_columnas(datos):
 
 
 def mostrar_base(datos, nombre_archivo):
-    """Muestra información y validación de la base."""
+    """
+    Muestra la información y validación de la base.
+    """
 
     total_filas, total_columnas = datos.shape
     total_faltantes = int(
@@ -128,6 +138,7 @@ def mostrar_base(datos, nombre_archivo):
 
         for columna in columnas_faltantes:
             st.write(f"- `{columna}`")
+
     else:
         st.success(
             "La base contiene todas las columnas obligatorias."
@@ -149,7 +160,9 @@ def mostrar_base(datos, nombre_archivo):
 
 
 def mostrar_distribucion():
-    """Muestra la distribución simulada de los niveles."""
+    """
+    Muestra la distribución simulada de los niveles.
+    """
 
     if not RUTA_PROCESADA.exists():
         st.info(
@@ -214,7 +227,9 @@ def mostrar_distribucion():
 
 
 def mostrar_modelos():
-    """Muestra la comparación de algoritmos."""
+    """
+    Muestra la comparación de algoritmos.
+    """
 
     if not RUTA_RESULTADOS.exists():
         st.info(
@@ -286,7 +301,9 @@ def mostrar_modelos():
 
 
 def mostrar_evaluacion():
-    """Muestra el reporte y la matriz de confusión."""
+    """
+    Muestra el reporte y la matriz de confusión.
+    """
 
     if not RUTA_REPORTE.exists():
         st.info(
@@ -373,6 +390,110 @@ def mostrar_evaluacion():
     )
 
 
+def mostrar_factores_relevantes():
+    """
+    Muestra la importancia por permutación.
+    """
+
+    if not RUTA_IMPORTANCIA.exists():
+        st.info(
+            "Ejecuta primero: "
+            "python src/interpretabilidad.py"
+        )
+        return
+
+    importancia = pd.read_csv(
+        RUTA_IMPORTANCIA
+    )
+
+    nombres_variables = {
+        "edad": "Edad",
+        "carrera": "Carrera",
+        "ciclo": "Ciclo académico",
+        "cantidad_cursos": "Cantidad de cursos",
+        "horas_estudio": "Horas de estudio",
+        "horas_sueno": "Horas de sueño",
+        "trabaja": "Situación laboral",
+        "horas_trabajo": "Horas de trabajo",
+        "carga_academica": "Carga académica",
+        "preocupacion_economica": (
+            "Preocupación económica"
+        ),
+        "apoyo_familiar": "Apoyo familiar",
+    }
+
+    importancia["factor"] = (
+        importancia["variable"]
+        .map(nombres_variables)
+        .fillna(importancia["variable"])
+    )
+
+    importancia["importancia_porcentual"] = (
+        importancia["importancia_media"] * 100
+    ).round(2)
+
+    st.subheader(
+        "Importancia de los factores"
+    )
+
+    tabla = importancia[
+        [
+            "factor",
+            "importancia_porcentual",
+        ]
+    ].copy()
+
+    tabla.columns = [
+        "Factor",
+        "Disminución del F1 macro (%)",
+    ]
+
+    st.dataframe(
+        tabla,
+        width="stretch",
+        hide_index=True,
+    )
+
+    grafico = px.bar(
+        importancia,
+        x="importancia_porcentual",
+        y="factor",
+        orientation="h",
+        color="importancia_porcentual",
+        color_continuous_scale="Blues",
+        text="importancia_porcentual",
+    )
+
+    grafico.update_layout(
+        xaxis_title=(
+            "Disminución del F1 macro (%)"
+        ),
+        yaxis_title="Factor",
+        coloraxis_showscale=False,
+    )
+
+    grafico.update_yaxes(
+        categoryorder="total ascending"
+    )
+
+    st.plotly_chart(
+        grafico,
+        width="stretch",
+    )
+
+    st.info(
+        "Una importancia mayor indica que el modelo "
+        "depende más de esa variable para realizar "
+        "sus predicciones."
+    )
+
+    st.warning(
+        "Los factores mostrados corresponden a datos "
+        "simulados y no representan conclusiones "
+        "oficiales de la investigación."
+    )
+
+
 st.title("Análisis de estrés académico")
 
 st.write(
@@ -437,15 +558,20 @@ else:
 
 
 if datos is not None:
-    pestaña_1, pestaña_2, pestaña_3, pestaña_4 = (
-        st.tabs(
-            [
-                "Base de datos",
-                "Distribución",
-                "Modelos",
-                "Evaluación",
-            ]
-        )
+    (
+        pestaña_1,
+        pestaña_2,
+        pestaña_3,
+        pestaña_4,
+        pestaña_5,
+    ) = st.tabs(
+        [
+            "Base de datos",
+            "Distribución",
+            "Modelos",
+            "Evaluación",
+            "Factores relevantes",
+        ]
     )
 
     with pestaña_1:
@@ -459,7 +585,8 @@ if datos is not None:
             mostrar_distribucion()
         else:
             st.info(
-                "La base cargada todavía no ha sido procesada."
+                "La base cargada todavía no "
+                "ha sido procesada."
             )
 
     with pestaña_3:
@@ -476,6 +603,16 @@ if datos is not None:
             mostrar_evaluacion()
         else:
             st.info(
-                "La evaluación estará disponible después "
-                "del entrenamiento."
+                "La evaluación estará disponible "
+                "después del entrenamiento."
+            )
+
+    with pestaña_5:
+        if fuente == "Base simulada":
+            mostrar_factores_relevantes()
+        else:
+            st.info(
+                "Los factores relevantes estarán "
+                "disponibles después de entrenar "
+                "el modelo."
             )
