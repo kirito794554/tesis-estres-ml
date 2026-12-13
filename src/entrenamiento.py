@@ -3,13 +3,19 @@ from pathlib import Path
 import joblib
 import pandas as pd
 
+from catboost import CatBoostClassifier
+from xgboost import XGBClassifier
+
+from sklearn.base import BaseEstimator, ClassifierMixin, clone
 from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import (
-    GradientBoostingClassifier,
+    ExtraTreesClassifier,
     RandomForestClassifier,
+    StackingClassifier,
 )
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
+from sklearn.preprocessing import LabelEncoder
 from sklearn.model_selection import (
     StratifiedKFold,
     cross_validate,
@@ -21,6 +27,29 @@ from sklearn.preprocessing import (
     StandardScaler,
 )
 from sklearn.tree import DecisionTreeClassifier
+from sklearn.svm import SVC
+
+
+class ClasificadorObjetivoCodificado(ClassifierMixin, BaseEstimator):
+    """Permite entrenar XGBoost con clases textuales y devolverlas al predecir."""
+
+    def __init__(self, estimador):
+        self.estimador = estimador
+
+    def fit(self, X, y):
+        self.codificador_objetivo_ = LabelEncoder()
+        y_codificado = self.codificador_objetivo_.fit_transform(y)
+        self.estimador_ = clone(self.estimador)
+        self.estimador_.fit(X, y_codificado)
+        self.classes_ = self.codificador_objetivo_.classes_
+        return self
+
+    def predict(self, X):
+        prediccion = self.estimador_.predict(X).astype(int)
+        return self.codificador_objetivo_.inverse_transform(prediccion)
+
+    def predict_proba(self, X):
+        return self.estimador_.predict_proba(X)
 
 
 SEMILLA = 42
@@ -138,11 +167,81 @@ def crear_modelos():
             random_state=SEMILLA,
             n_jobs=-1,
         ),
-        "Gradient Boosting": GradientBoostingClassifier(
-            n_estimators=200,
-            learning_rate=0.05,
-            max_depth=3,
+        "XGBoost": ClasificadorObjetivoCodificado(
+            XGBClassifier(
+                n_estimators=300,
+                learning_rate=0.05,
+                max_depth=4,
+                subsample=0.85,
+                colsample_bytree=0.85,
+                objective="multi:softprob",
+                eval_metric="mlogloss",
+                random_state=SEMILLA,
+                n_jobs=1,
+            )
+        ),
+        "SVM (RBF)": SVC(
+            kernel="rbf",
+            C=2.0,
+            gamma="scale",
+            class_weight="balanced",
+            probability=True,
             random_state=SEMILLA,
+        ),
+        "Extra Trees": ExtraTreesClassifier(
+            n_estimators=350,
+            class_weight="balanced",
+            random_state=SEMILLA,
+            n_jobs=1,
+        ),
+        "CatBoost": CatBoostClassifier(
+            iterations=300,
+            learning_rate=0.05,
+            depth=6,
+            loss_function="MultiClass",
+            auto_class_weights="Balanced",
+            random_state=SEMILLA,
+            verbose=False,
+            thread_count=1,
+        ),
+        "Stacking Ensemble": StackingClassifier(
+            estimators=[
+                (
+                    "logistica",
+                    LogisticRegression(
+                        max_iter=2000,
+                        class_weight="balanced",
+                        random_state=SEMILLA,
+                    ),
+                ),
+                (
+                    "bosque",
+                    RandomForestClassifier(
+                        n_estimators=200,
+                        class_weight="balanced",
+                        random_state=SEMILLA,
+                        n_jobs=1,
+                    ),
+                ),
+                (
+                    "svm",
+                    SVC(
+                        kernel="rbf",
+                        C=2.0,
+                        class_weight="balanced",
+                        probability=True,
+                        random_state=SEMILLA,
+                    ),
+                ),
+            ],
+            final_estimator=LogisticRegression(
+                max_iter=2000,
+                class_weight="balanced",
+                random_state=SEMILLA,
+            ),
+            cv=3,
+            n_jobs=1,
+            passthrough=False,
         ),
     }
 
@@ -230,6 +329,7 @@ def entrenar_modelos():
             "balanced_accuracy"
         ),
         "f1_macro": "f1_macro",
+        "roc_auc_macro": "roc_auc_ovr",
     }
 
     modelos = crear_modelos()
@@ -279,6 +379,18 @@ def entrenar_modelos():
             ].std()
         )
 
+        roc_auc_promedio = (
+            resultados_cv[
+                "test_roc_auc_macro"
+            ].mean()
+        )
+
+        roc_auc_desviacion = (
+            resultados_cv[
+                "test_roc_auc_macro"
+            ].std()
+        )
+
         resultados_detallados.append(
             {
                 "modelo": nombre,
@@ -296,6 +408,14 @@ def entrenar_modelos():
                 ),
                 "desviacion_f1": round(
                     f1_desviacion,
+                    4,
+                ),
+                "roc_auc_macro": round(
+                    roc_auc_promedio,
+                    4,
+                ),
+                "desviacion_roc_auc": round(
+                    roc_auc_desviacion,
                     4,
                 ),
             }
@@ -318,6 +438,7 @@ def entrenar_modelos():
             "modelo",
             "exactitud_balanceada",
             "f1_macro",
+            "roc_auc_macro",
         ]
     ].copy()
 

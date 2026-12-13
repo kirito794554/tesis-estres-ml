@@ -1,4 +1,5 @@
 from pathlib import Path
+import json
 
 import pandas as pd
 import plotly.express as px
@@ -36,6 +37,14 @@ RUTA_IMPORTANCIA = Path(
     "data/processed/importancia_variables_simulada.csv"
 )
 
+RUTA_COMPARACION_MENSUAL = Path(
+    "data/processed/comparacion_mensual_resumen.csv"
+)
+
+RUTA_RESULTADO_MENSUAL = Path(
+    "data/processed/comparacion_mensual_resultado.json"
+)
+
 
 COLUMNAS_PREDICTORAS = [
     "edad",
@@ -57,7 +66,9 @@ COLUMNAS_SISCO = [
 ]
 
 COLUMNAS_OBLIGATORIAS = (
-    COLUMNAS_PREDICTORAS + COLUMNAS_SISCO
+    ["fecha_respuesta"]
+    + COLUMNAS_PREDICTORAS
+    + COLUMNAS_SISCO
 )
 
 
@@ -120,10 +131,54 @@ def mostrar_base(datos, nombre_archivo):
 
     st.subheader("Vista previa")
 
-    st.dataframe(
-        datos.head(10),
-        width="stretch",
-    )
+    if total_filas > 0:
+        datos_vista = datos.copy()
+
+        # La fecha se conserva internamente para el procesamiento,
+        # pero en el dashboard solo se presenta el mes de evaluación.
+        datos_vista = datos_vista.drop(
+            columns=["fecha_respuesta"],
+            errors="ignore",
+        )
+
+        if "mes_evaluacion" in datos_vista.columns:
+            orden_meses = pd.CategoricalDtype(
+                categories=["Noviembre", "Diciembre"],
+                ordered=True,
+            )
+            datos_vista["mes_evaluacion"] = (
+                datos_vista["mes_evaluacion"]
+                .astype(orden_meses)
+            )
+            datos_vista = (
+                datos_vista
+                .sort_values("mes_evaluacion")
+                .reset_index(drop=True)
+            )
+
+        cantidad_registros = st.number_input(
+            "Cantidad de registros que desea visualizar",
+            min_value=1,
+            max_value=total_filas,
+            value=min(10, total_filas),
+            step=1,
+            help=(
+                "Escriba una cantidad entre 1 y "
+                f"{total_filas}. Por defecto se muestran 10."
+            ),
+        )
+
+        st.caption(
+            f"Mostrando {cantidad_registros} de "
+            f"{total_filas} registros."
+        )
+
+        st.dataframe(
+            datos_vista.head(int(cantidad_registros)),
+            width="stretch",
+        )
+    else:
+        st.info("La base de datos no contiene registros.")
 
     st.subheader("Validación de estructura")
 
@@ -254,11 +309,19 @@ def mostrar_modelos():
         tabla["f1_macro"] * 100
     ).round(2)
 
-    tabla.columns = [
-        "Modelo",
-        "Exactitud balanceada (%)",
-        "F1 macro (%)",
-    ]
+    if "roc_auc_macro" in tabla.columns:
+        tabla["roc_auc_macro"] = (
+            tabla["roc_auc_macro"] * 100
+        ).round(2)
+
+    nombres_columnas = {
+        "modelo": "Modelo",
+        "exactitud_balanceada": "Exactitud balanceada (%)",
+        "f1_macro": "F1 macro (%)",
+        "roc_auc_macro": "ROC-AUC macro (%)",
+    }
+
+    tabla = tabla.rename(columns=nombres_columnas)
 
     st.dataframe(
         tabla,
@@ -494,6 +557,167 @@ def mostrar_factores_relevantes():
     )
 
 
+def mostrar_comparacion_mensual():
+    """Muestra noviembre y diciembre, incluso con diferencias pequeñas."""
+
+    if (
+        not RUTA_COMPARACION_MENSUAL.exists()
+        or not RUTA_RESULTADO_MENSUAL.exists()
+    ):
+        st.info(
+            "Ejecuta primero: "
+            "python src/comparacion_mensual.py"
+        )
+        return
+
+    resumen = pd.read_csv(
+        RUTA_COMPARACION_MENSUAL
+    )
+
+    resultado = json.loads(
+        RUTA_RESULTADO_MENSUAL.read_text(
+            encoding="utf-8"
+        )
+    )
+
+    resumen_indice = resumen.set_index(
+        "mes_evaluacion"
+    )
+
+    promedio_noviembre = float(
+        resumen_indice.loc[
+            "Noviembre", "puntaje_promedio"
+        ]
+    )
+
+    promedio_diciembre = float(
+        resumen_indice.loc[
+            "Diciembre", "puntaje_promedio"
+        ]
+    )
+
+    diferencia = float(
+        resultado[
+            "diferencia_promedios_dic_menos_nov"
+        ]
+    )
+
+    diferencia_porcentual = (
+        diferencia / promedio_noviembre * 100
+        if promedio_noviembre != 0
+        else 0.0
+    )
+
+    st.subheader(
+        "Comparación noviembre vs. diciembre"
+    )
+
+    columna_1, columna_2, columna_3 = st.columns(3)
+
+    columna_1.metric(
+        "Promedio noviembre",
+        f"{promedio_noviembre:.2f}",
+    )
+
+    columna_2.metric(
+        "Promedio diciembre",
+        f"{promedio_diciembre:.2f}",
+    )
+
+    columna_3.metric(
+        "Diferencia diciembre - noviembre",
+        f"{diferencia:+.2f}",
+        delta=f"{diferencia_porcentual:+.2f} %",
+    )
+
+    st.caption(
+        "La diferencia se muestra siempre, aunque "
+        "sea pequeña o no resulte estadísticamente "
+        "significativa."
+    )
+
+    tabla = resumen.copy()
+    tabla.columns = [
+        "Mes",
+        "Registros",
+        "Promedio",
+        "Mediana",
+        "Desviación estándar",
+        "Bajo (%)",
+        "Moderado (%)",
+        "Alto (%)",
+    ]
+
+    st.dataframe(
+        tabla.round(2),
+        width="stretch",
+        hide_index=True,
+    )
+
+    niveles = resumen.melt(
+        id_vars="mes_evaluacion",
+        value_vars=[
+            "porcentaje_bajo",
+            "porcentaje_moderado",
+            "porcentaje_alto",
+        ],
+        var_name="nivel",
+        value_name="porcentaje",
+    )
+
+    niveles["nivel"] = niveles["nivel"].map(
+        {
+            "porcentaje_bajo": "Bajo",
+            "porcentaje_moderado": "Moderado",
+            "porcentaje_alto": "Alto",
+        }
+    )
+
+    grafico = px.bar(
+        niveles,
+        x="mes_evaluacion",
+        y="porcentaje",
+        color="nivel",
+        barmode="group",
+        text_auto=".2f",
+        color_discrete_map={
+            "Bajo": "#2ecc71",
+            "Moderado": "#f1c40f",
+            "Alto": "#e74c3c",
+        },
+    )
+
+    grafico.update_layout(
+        xaxis_title="Mes",
+        yaxis_title="Estudiantes (%)",
+        legend_title="Nivel de estrés",
+    )
+
+    st.plotly_chart(
+        grafico,
+        width="stretch",
+    )
+
+    if resultado[
+        "diferencia_significativa_005"
+    ]:
+        st.success(resultado["conclusion"])
+    else:
+        st.warning(resultado["conclusion"])
+
+    st.write(
+        f"**Prueba:** {resultado['prueba']} · "
+        f"**p:** {resultado['p_valor']:.4f} · "
+        f"**Efecto:** {resultado['tamano_efecto']:.4f} "
+        f"({resultado['magnitud_efecto']})."
+    )
+
+    st.warning(
+        "Los resultados actuales son simulados y "
+        "no constituyen un diagnóstico psicológico."
+    )
+
+
 st.title("Análisis de estrés académico")
 
 st.write(
@@ -564,6 +788,7 @@ if datos is not None:
         pestaña_3,
         pestaña_4,
         pestaña_5,
+        pestaña_6,
     ) = st.tabs(
         [
             "Base de datos",
@@ -571,6 +796,7 @@ if datos is not None:
             "Modelos",
             "Evaluación",
             "Factores relevantes",
+            "Comparación mensual",
         ]
     )
 
@@ -615,4 +841,14 @@ if datos is not None:
                 "Los factores relevantes estarán "
                 "disponibles después de entrenar "
                 "el modelo."
+            )
+
+    with pestaña_6:
+        if fuente == "Base simulada":
+            mostrar_comparacion_mensual()
+        else:
+            st.info(
+                "La comparación mensual estará "
+                "disponible después de procesar "
+                "la base cargada."
             )

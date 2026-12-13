@@ -7,3 +7,5 @@ data/processed/
 models/*.joblib
 .ipynb_checkpoints/
 .vscode/
+
+catboost_info/

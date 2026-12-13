@@ -5,7 +5,7 @@ import pandas as pd
 
 
 SEMILLA = 42
-CANTIDAD_ESTUDIANTES = 500
+CANTIDAD_ESTUDIANTES = 1000
 
 RUTA_SALIDA = Path(
     "data/simulated/datos_simulados.csv"
@@ -13,6 +13,27 @@ RUTA_SALIDA = Path(
 
 rng = np.random.default_rng(SEMILLA)
 
+
+# Información temporal. La base simulada contiene dos cortes
+# independientes para demostrar la comparación mensual solicitada.
+mes_evaluacion = rng.choice(
+    ["Noviembre", "Diciembre"],
+    size=CANTIDAD_ESTUDIANTES,
+    p=[0.50, 0.50],
+)
+
+dias_mes = np.where(
+    mes_evaluacion == "Noviembre",
+    rng.integers(1, 31, CANTIDAD_ESTUDIANTES),
+    rng.integers(1, 32, CANTIDAD_ESTUDIANTES),
+)
+
+fecha_respuesta = pd.to_datetime(
+    [
+        f"2026-{11 if mes == 'Noviembre' else 12:02d}-{dia:02d}"
+        for mes, dia in zip(mes_evaluacion, dias_mes)
+    ]
+)
 
 # Información académica y personal
 edad = np.clip(
@@ -107,6 +128,8 @@ estres_latente = (
     + 0.10 * (cantidad_cursos - 5)
     - 0.35 * (horas_sueno - 7)
     - 0.25 * (apoyo_familiar - 3)
+    # Efecto mensual únicamente para probar la comparación.
+    + 0.45 * (mes_evaluacion == "Diciembre")
     + rng.normal(0, 0.8, CANTIDAD_ESTUDIANTES)
 )
 
@@ -120,6 +143,8 @@ estres_latente = np.clip(
 # Construcción de la base
 datos = pd.DataFrame(
     {
+        "fecha_respuesta": fecha_respuesta.strftime("%Y-%m-%d"),
+        "mes_evaluacion": mes_evaluacion,
         "edad": edad,
         "carrera": carreras,
         "ciclo": ciclo,

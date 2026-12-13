@@ -48,7 +48,12 @@ COLUMNAS_SISCO = (
 )
 
 COLUMNAS_OBLIGATORIAS = (
-    COLUMNAS_PREDICTORAS + COLUMNAS_SISCO
+    [
+        "fecha_respuesta",
+        "mes_evaluacion",
+    ]
+    + COLUMNAS_PREDICTORAS
+    + COLUMNAS_SISCO
 )
 
 
@@ -192,6 +197,30 @@ def procesar_datos():
 
     datos = pd.read_csv(RUTA_ENTRADA)
 
+    datos["fecha_respuesta"] = pd.to_datetime(
+        datos["fecha_respuesta"],
+        errors="coerce",
+    )
+
+    if datos["fecha_respuesta"].isna().any():
+        raise ValueError(
+            "Existen fechas inválidas en fecha_respuesta."
+        )
+
+    meses_desde_fecha = datos[
+        "fecha_respuesta"
+    ].dt.month.map(
+        {11: "Noviembre", 12: "Diciembre"}
+    )
+
+    if meses_desde_fecha.isna().any():
+        raise ValueError(
+            "La comparación actual requiere respuestas "
+            "de noviembre o diciembre."
+        )
+
+    datos["mes_evaluacion"] = meses_desde_fecha
+
     total_original = len(datos)
     duplicados = int(datos.duplicated().sum())
 
@@ -214,6 +243,10 @@ def procesar_datos():
     datos = datos.drop_duplicates().copy()
 
     datos = calcular_objetivo_simulado(datos)
+
+    datos["fecha_respuesta"] = datos[
+        "fecha_respuesta"
+    ].dt.strftime("%Y-%m-%d")
 
     RUTA_SALIDA.parent.mkdir(
         parents=True,
