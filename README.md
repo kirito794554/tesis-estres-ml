@@ -1,72 +1,26 @@
-# Modelo de Machine Learning para estrés académico
+# Estrés académico · Laboratorio v4
 
-Prototipo académico para identificar factores asociados al estrés y comparar
-los resultados de estudiantes diferentes encuestados en noviembre y diciembre.
+Copia de trabajo basada en el ZIP de GitHub 34406234803853bf444c411bbf63ad1eda86b285. Investigación con DSRM para diseñar y evaluar el artefacto y CRISP-DM para el análisis. No constituye diagnóstico ni valida por sí sola la procedencia de una encuesta.
 
-El proyecto utiliza DSRM como metodología general para diseñar y evaluar el
-artefacto, y CRISP-DM como proceso técnico para comprender el problema y los
-datos, preparar la base, modelar, evaluar y presentar los resultados. No se
-utiliza SEMMA porque sus actividades se superponen con CRISP-DM.
-
-## Estructura
-
-    tesis_estres_ml/
-    ├── app.py
-    ├── requirements-min.txt
-    ├── data/
-    │   ├── simulated/       # Datos ficticios para pruebas
-    │   └── processed/       # Resultados generados
-    ├── models/              # Mejor pipeline entrenado
-    └── src/
-        ├── generar_datos_simulados.py
-        ├── preprocesamiento.py
-        ├── entrenamiento.py
-        ├── evaluacion.py
-        ├── interpretabilidad.py
-        ├── comparacion_mensual.py
-        └── ejecutar_pipeline.py
-
-## Modelos comparados
-
-- Regresión logística
-- Árbol de decisión
-- Random Forest
-- XGBoost
-- SVM con kernel RBF
-- Extra Trees
-- CatBoost
-- Stacking Ensemble
-
-La selección utiliza validación cruzada estratificada de cinco pliegues y
-prioriza F1 macro. También se reportan exactitud balanceada y ROC-AUC macro.
-
-## Comparación mensual
-
-Noviembre y diciembre contienen estudiantes diferentes. El sistema:
-
-1. muestra promedio, mediana, desviación y cantidad por mes;
-2. muestra siempre la diferencia numérica diciembre menos noviembre;
-3. compara Bajo, Moderado y Alto;
-4. aplica Mann-Whitney U para los puntajes independientes;
-5. aplica chi-cuadrado a la distribución de niveles;
-6. informa tamaño y magnitud del efecto;
-7. genera una conclusión automática sin ocultar diferencias pequeñas.
-
-En la pestaña **Base de datos**, el usuario puede escribir cuántos registros
-desea visualizar. El valor inicial es 10. La tabla oculta la fecha exacta,
-muestra únicamente `mes_evaluacion` y ordena primero noviembre y luego diciembre.
-
-Los datos incluidos son simulados. La puntuación oficial deberá sustituir a
-`calcular_objetivo_simulado` cuando se confirme el método autorizado del
-Inventario SISCO SV-21.
-
-## Ejecución en PowerShell
+## Windows
+Extrae todo en una carpeta nueva. Se recomienda Python 3.12 de 64 bits en PATH. Doble clic en INICIAR.bat. La primera vez instala paquetes desde Internet. Mantén abierta la consola. Alternativa en PowerShell desde la carpeta de app.py:
 
     python -m venv .venv
-    .\.venv\Scripts\Activate.ps1
-    pip install -r requirements-min.txt
-    python src\ejecutar_pipeline.py
-    streamlit run app.py
+    .\.venv\Scripts\python.exe -m pip install -r requirements-min.txt
+    .\.venv\Scripts\python.exe -m streamlit run app.py --server.address localhost
 
-El formulario real debe aportar `fecha_respuesta`, las variables predictoras
-y los 21 ítems SISCO. No se necesita nombre, DNI, correo ni código de estudiante.
+Abre http://localhost:8501 si no se abre solo. Para detener usa Ctrl+C. Para las pruebas: .\.venv\Scripts\python.exe -m unittest -v
+
+## Operación y trazabilidad
+1. Cargar archivo → Excel .xlsx o CSV UTF-8 codificado. Selecciona la hoja con datos del modelo. Si hay varias, debes elegir una. Para el libro de pruebas, datos_modelo_ son los 1.000 casos simulados y datos_modelo_corregido corresponde a otra base. No se mezclan. Base simulada abre el CSV de demostración de GitHub, distinto del Excel.
+2. Revisa el origen antes de analizar. Las marcas SIM en id_respuesta y los campos de procedencia permiten detectar simulaciones declaradas, no autenticar personas. Sin marca: sin verificar. Una mezcla marcada se bloquea. No se cruzan automáticamente las hojas de Forms y MODELO. Antes de usar datos de campo, audita consentimiento, participación previa, pregunta filtro, elegibilidad, duplicados y trazabilidad desde la exportación original. Elimina del análisis las pruebas y registros sin consentimiento, preservando el original bajo acceso restringido.
+3. El baremo normativo es fijo. Entrenar los 8 modelos → Evaluación → descargar matrices PNG (casos y porcentajes por fila) del modelo seleccionado. Factores → Calcular SHAP. Exportar genera CSV y una ficha JSON con procedencia y cortes. Al cambiar de archivo u hoja se descartan resultados anteriores. Con menos de siete casos en algún nivel solo se habilita el análisis descriptivo.
+4. Meses: diferencia de medias en puntos. Solo si son grupos independientes se habilita la U bilateral con efecto biserial 2U/(n1 n2)−1. No se infiere evolución individual.
+
+## Arquitectura
+- app.py: interfaz Streamlit y estado de sesión. src/entrada.py: validación, baremo normativo y agregados. Requiere mes_evaluacion, edad, ciclo, cantidad_cursos, horas_estudio, horas_sueno, horas_trabajo, carga_academica, preocupacion_economica, apoyo_familiar, trabaja, area_conocimiento (o carrera) y sisco_01 a sisco_21. Si hay fecha, debe concordar con noviembre/diciembre de 2026. Se admiten puntos medios de intervalos en horas y cursos. Los límites técnicos se heredan de src/preprocesamiento.py; no sustituyen criterios de inclusión.
+- src/analisis.py reutiliza las fábricas de src/entrenamiento.py. Solo nueve predictores numéricos, área o carrera y trabaja. No usa fecha, mes, ID, nivel general ni ítems definitorios como predictores. División estratificada 80/20, semilla 42, transformaciones dentro de cada pliegue, cinco pliegues en desarrollo. Selección por F1 macro medio. Se exigen siete registros por clase como mínimo técnico, no garantía de precisión estadística. Importancia por permutación en prueba y SHAP aproximado sobre probabilidades (hasta 24 casos de fondo de desarrollo y 20 de prueba, cinco ciclos). Evita reajustar usando resultados de prueba.
+- src/exportar.py: tablas agregadas, huella del archivo y parámetros. Los scripts históricos ejecutar_pipeline.py, demo_anterior.py y DEMO_HISTORICA.md corresponden SOLO a la demo previa con índice ficticio y terciles. No son necesarios para este panel ni calculan su baremo.
+
+## Puntuación
+Barraza Macías (2018), ficha técnica, pp. 33–34, [manual ECORFAN](https://www.ecorfan.org/libros/Inventario_SISCO_SV-21/Inventario_sist%C3%A9mico_cognoscitivista_para_el_estudio_del_estr%C3%A9s.pdf). Tres bloques de siete ítems, 0–5, media × 20, sin invertir afrontamiento. Normativo: 0–48, 49–60, 61–100. La aplicación exige los 21 ítems completos y redondea el porcentaje al entero más cercano para clasificar: son decisiones operativas del proyecto, no exigencias adicionales del manual. No se imputan respuestas al instrumento. Documenta y justifica el baremo con tu asesor.

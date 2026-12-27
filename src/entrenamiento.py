@@ -92,7 +92,7 @@ VARIABLES_CATEGORICAS = [
 VARIABLE_OBJETIVO = "nivel_estres_simulado"
 
 
-def crear_preprocesamiento():
+def crear_preprocesamiento(categoricas=None):
     """
     Crea las transformaciones para las variables
     numéricas y categóricas.
@@ -139,7 +139,7 @@ def crear_preprocesamiento():
             (
                 "categoricas",
                 transformacion_categorica,
-                VARIABLES_CATEGORICAS,
+                categoricas or VARIABLES_CATEGORICAS,
             ),
         ]
     )
@@ -202,6 +202,7 @@ def crear_modelos():
             auto_class_weights="Balanced",
             random_state=SEMILLA,
             verbose=False,
+            allow_writing_files=False,
             thread_count=1,
         ),
         "Stacking Ensemble": StackingClassifier(
@@ -246,7 +247,7 @@ def crear_modelos():
     }
 
 
-def crear_pipeline(algoritmo):
+def crear_pipeline(algoritmo, categoricas=None):
     """
     Une el preprocesamiento y el algoritmo.
     """
@@ -255,7 +256,7 @@ def crear_pipeline(algoritmo):
         steps=[
             (
                 "preprocesamiento",
-                crear_preprocesamiento(),
+                crear_preprocesamiento(categoricas),
             ),
             (
                 "clasificador",

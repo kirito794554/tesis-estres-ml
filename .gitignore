@@ -9,3 +9,6 @@ models/*.joblib
 .vscode/
 
 catboost_info/
+*.xlsx
+*.zip
+.streamlit/secrets.toml
